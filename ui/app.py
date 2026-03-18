@@ -8,6 +8,7 @@ from core.automation import fill_and_submit_ticket  # asumsi fungsi ini ada di c
 from core.driver_handler import DriverHandler      # class DriverHandler yang kita buat
 import requests
 from datetime import datetime
+import queue
 from core.utils import APP_TOKEN, API_URL   # <-- tambah ini
 
 
@@ -15,14 +16,21 @@ class OtibotApp:
     def __init__(self, root):
         self.root = root
         self.root.title("OTIBOT App")
-        self.root.geometry("340x410")
-        self.root.minsize(340, 410)
-        self.root.maxsize(340, 410)
+        self.root.geometry("340x440")
+        self.root.minsize(340, 440)
+        self.root.maxsize(340, 440)
         self.root.iconbitmap("mhg-otibot-app.ico")  # Kalau ada icon
         # self.root.iconbitmap("mhg-otibot.ico")  # uncomment kalau ada icon
 
+        self.skip_confirm_var = ctk.BooleanVar(value=False)
+        self.skip_queue = queue.Queue()  # queue buat kirim status ke thread lain
+        
+        # Trace: setiap checkbox berubah, masukin status ke queue
+        self.skip_confirm_var.trace_add("write", self._push_skip_to_queue)
+        
         self._build_ui()
-        self.start_button.configure(state="disabled")
+        self.root.update()  # force UI render dulu
+        self.start_button.configure(state="disabled")   
 
     def _build_ui(self):
         # hampir sama persis dengan kode asli, cuma dipindah ke method
@@ -55,17 +63,51 @@ class OtibotApp:
         self.folder_entry.grid(row=9, column=0, columnspan=2, padx=(10, 3), sticky="w")
         ctk.CTkButton(self.root, width=90, text="Choose", font=("Inter", 12, 'bold'), command=self.select_folder).grid(row=9, column=1, padx=(3,10), sticky="e")
 
+        # Checkbox Skip Submit Confirmation (letak di bawah folder, atas watermark)
+        self.skip_check = ctk.CTkCheckBox(
+            self.root,
+            text="Skip Submit Confirmation",
+            variable=self.skip_confirm_var,
+            font=("Inter", 12, "bold"),
+            checkbox_height = 16,
+            checkbox_width = 16,
+            corner_radius = 6,
+            border_width = 2
+        )
+        self.skip_check.grid(row=10, column=0, columnspan=2, padx=10, pady=(10,0), sticky="w")
+        
+        self.label_copyright = ctk.CTkLabel(self.root, text="·········     ©ratipray     ·········", font=("Inter", 10, 'bold'), text_color="#505050")
+        self.label_copyright.grid(row=11, column=0, columnspan=2, pady=10)
+        
         self.start_button = ctk.CTkButton(
             self.root, text="Start Automation", font=("Inter", 12, 'bold'), height=35, command=self.start_thread, state="disabled"
         )
-        self.start_button.grid(row=11, column=0, columnspan=2, padx=10, pady=(0,10), sticky="ew")
+        self.start_button.grid(row=12, column=0, columnspan=2, padx=10, pady=(0,10), sticky="ew")
 
         self.log_label = ctk.CTkLabel(self.root, text="Harap isi semua kolom", font=("Inter", 10, "bold"), wraplength=320)
-        self.log_label.grid(row=12, column=0, columnspan=2, padx=10, pady=(10,0))
+        self.log_label.grid(row=13, column=0, columnspan=2, padx=10, pady=(10,0))
+    
+    def _on_skip_change(self, *args):
+        self._current_skip_status = self.skip_confirm_var.get()
+        print(f"[UI Thread] Skip status berubah jadi: {self._current_skip_status}")  # debug
+    
+    def _push_skip_to_queue(self, *args):
+        status = self.skip_confirm_var.get()
+        self.skip_queue.put(status)  # kirim status terbaru ke queue
+        print(f"[UI Trace] Masukin ke queue: {status}")
         
-        self.label_copyright = ctk.CTkLabel(self.root, text="·········     ©ratipray     ·········", font=("Inter", 10, 'bold'), text_color="#505050")
-        self.label_copyright.grid(row=10, column=0, columnspan=2, pady=10)
-
+    def get_skip_confirm_status(self):
+        try:
+            # Coba ambil nilai terbaru dari queue (non-blocking)
+            status = self.skip_queue.get_nowait()
+            print(f"[Automation] Ambil dari queue: {status}")
+            return status
+        except queue.Empty:
+            # Kalau queue kosong, ambil langsung dari var (fallback)
+            status = self.skip_confirm_var.get()
+            print(f"[Automation] Queue kosong, fallback: {status}")
+            return status
+        
     def select_excel(self):
         path = filedialog.askopenfilename(filetypes=[("Excel", "*.xlsx *.xls")])
         if path:
@@ -170,9 +212,11 @@ class OtibotApp:
             for idx, row in df.iterrows():
                 site = str(row.get('site_id', ''))
                 self.update_log(f"Proses {idx+1}/{total} - site_id: {site}")
+                initial_skip = self.get_skip_confirm_status()
+                self.update_log(f"Status Skip Confirmation awal: {'Aktif' if initial_skip else 'Nonaktif'}")
 
                 try:
-                    success, msg = fill_and_submit_ticket(driver, row, folder_path, username, password, update_log_callback=self.update_log)
+                    success, msg = fill_and_submit_ticket(driver, row, folder_path, username, password, update_log_callback=self.update_log, skip_confirm_callback=self.get_skip_confirm_status)
                     if success:
                         df.at[idx, 'output_process'] = "SUKSES"
                     else:

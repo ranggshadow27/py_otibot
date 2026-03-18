@@ -12,7 +12,15 @@ import pandas as pd
 
 
 def login_if_needed(driver, username, password, target_url):
+    # Cek dulu URL saat ini
     driver.get(target_url)
+    current_url = driver.current_url.lower()
+    
+    # Kalau sudah di halaman ticket (create atau list), atau bukan halaman login → skip seluruh proses login
+    if 'ticket/index' in current_url or 'ticket_list_snt' in current_url or 'login_user/f_login' not in current_url:
+        print(f"[{current_url}] → Halaman login tidak terdeteksi, skip login")
+        return  # langsung keluar fungsi, ga buang waktu
+    
     username_xpath = '//*[@id="p_username"]'
     try:
         WebDriverWait(driver, 5).until(
@@ -43,10 +51,10 @@ def login_if_needed(driver, username, password, target_url):
     # Pastikan balik ke halaman ticket/index
     if target_url not in driver.current_url:
         driver.get(target_url)
-        sleep(1.5)
+        sleep(1)
 
 
-def fill_create_form(driver, row, folder_path):
+def fill_create_form(driver, row, folder_path, skip_confirm_callback=None):
     """Isi form create ticket setelah 'dipilih' diklik atau langsung ke form"""
     site_id = str(row['site_id'])
     indication = str(row.get('indication', ''))
@@ -123,24 +131,34 @@ def fill_create_form(driver, row, folder_path):
     from tkinter import messagebox
     messagebox.showinfo("Automation Successful", "Automation selesai, Mohon klik OK untuk Submit New Ticket")
 
-    # Klik tombol submit
+    # === SUBMIT LOGIC BARU (dengan skip confirm) ===
+    from tkinter import messagebox
+    is_skip = skip_confirm_callback() if skip_confirm_callback else False
+    sleep(0.5)  # delay 0.5 detik sebelum submit otomatis
+    print(f"[{site_id}] Skip confirm? {is_skip}")
+
     submit_ticket_xpath = '//*[@id="form_ticket"]/div[2]/div/div/div/input[2]'
     submit_button = WebDriverWait(driver, 10).until(
         EC.element_to_be_clickable((By.XPATH, submit_ticket_xpath))
     )
-    # Tunggu 1 detik
-    sleep(.2)
-   
-    submit_button.click()   
-    # Tunggu 1 detik
+
+    if is_skip:
+        # sleep(0.5)  # delay 0.5 detik sebelum submit otomatis
+        submit_button.click()
+        print(f"[{site_id}] Auto Submit (Skip Confirmation) - Create")
+    else:
+        messagebox.showinfo("Automation Successful", "Automation selesai, Mohon klik OK untuk Submit New Ticket")
+        sleep(0.2)
+        submit_button.click()
+        print(f"[{site_id}] Manual Submit - Create")
+
     sleep(1)
-    # Refresh halaman
-    # driver.get(url)
+    # driver.get(url)  # uncomment kalau mau refresh setelah submit
 
     return "CREATE"
 
 
-def fill_update_form(driver, row, folder_path):
+def fill_update_form(driver, row, folder_path, skip_confirm_callback=None):
     site_id = str(row['site_id'])
     trouble = row.get('trouble')
     remark = str(row.get('remark', ''))
@@ -270,29 +288,40 @@ def fill_update_form(driver, row, folder_path):
     if len(files) > 1:
         driver.find_element(By.XPATH, '//*[@id="p_file_2"]').send_keys(files[1])
 
-    # Tampilkan dialog konfirmasi menggunakan messagebox
+    # === SUBMIT LOGIC BARU (dengan skip confirm) ===
     from tkinter import messagebox
-    messagebox.showinfo("Automation Successful", "Automation selesai, Mohon klik OK untuk Submit Update")
+    is_skip = skip_confirm_callback() if skip_confirm_callback else False
+    sleep(0.5)  # delay 0.5 detik sebelum submit otomatis
+    print(f"[{site_id}] Skip confirm? {is_skip}")
 
-    # Klik tombol submit (asumsi xpath submit sama untuk update)
-    submit_ticket_xpath = '//*[@id="form_update_ticket"]/div[2]/div/div/div/input[2]'  # sesuaikan kalau beda
+    submit_ticket_xpath = '//*[@id="form_update_ticket"]/div[2]/div/div/div/input[2]'
     submit_button = WebDriverWait(driver, 10).until(
         EC.element_to_be_clickable((By.XPATH, submit_ticket_xpath))
     )
-    sleep(.2)
-    submit_button.click()
-    
+
+    if is_skip:
+        submit_button.click()
+        print(f"[{site_id}] Auto Submit (Skip Confirmation) - Update")
+    else:
+        messagebox.showinfo("Automation Successful", "Automation selesai, Mohon klik OK untuk Submit Update")
+        sleep(0.2)
+        submit_button.click()
+        print(f"[{site_id}] Manual Submit - Update")
+
     sleep(1)
     # driver.get(url)
 
     return "UPDATE"
 
-def fill_and_submit_ticket(driver, row, folder_path, username, password, update_log_callback=None):
+def fill_and_submit_ticket(driver, row, folder_path, username, password, update_log_callback=None, skip_confirm_callback=None):
     site_id = str(row['site_id'])
     url = "https://cboss.mahaga-pratama.co.id/BB_TICKETING/ticket/index"
     url_update = "https://cboss.mahaga-pratama.co.id/BB_TICKETING/ticket_list_snt/index"
 
     # Pastikan di halaman yang benar + login kalau perlu
+    is_skip = skip_confirm_callback() if skip_confirm_callback else False
+    print(f"[{site_id}] Skip confirm? {is_skip}")
+    
     login_if_needed(driver, username, password, url)
 
     # Pilih CUSTOMER
@@ -330,7 +359,7 @@ def fill_and_submit_ticket(driver, row, folder_path, username, password, update_
         if update_log_callback:
             update_log_callback(f"[{site_id}] → Mode UPDATE (Pending Ticket Available)")
         # Langsung ke halaman list & update
-        result = fill_update_form(driver, row, folder_path)
+        result = fill_update_form(driver, row, folder_path, skip_confirm_callback)
     else:
         if update_log_callback:
             update_log_callback(f"[{site_id}] → Mode CREATE")
@@ -346,7 +375,7 @@ def fill_and_submit_ticket(driver, row, folder_path, username, password, update_
             pass  # kalau ga ada tombolnya, mungkin langsung ke form
 
         # Lanjut isi form create
-        result = fill_create_form(driver, row, folder_path)
+        result = fill_create_form(driver, row, folder_path, skip_confirm_callback)
 
     # Kembali ke halaman awal (opsional, biar siap proses berikutnya)
     driver.get(url)
