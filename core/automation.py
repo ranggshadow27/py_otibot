@@ -127,12 +127,6 @@ def fill_create_form(driver, row, folder_path, skip_confirm_callback=None):
     if len(files) > 1:
         driver.find_element(By.XPATH, '//*[@id="p_file_2"]').send_keys(files[1])
 
-    # Tampilkan dialog konfirmasi menggunakan messagebox
-    from tkinter import messagebox
-    messagebox.showinfo("Automation Successful", "Automation selesai, Mohon klik OK untuk Submit New Ticket")
-
-    # === SUBMIT LOGIC BARU (dengan skip confirm) ===
-    from tkinter import messagebox
     is_skip = skip_confirm_callback() if skip_confirm_callback else False
     sleep(0.5)  # delay 0.5 detik sebelum submit otomatis
     print(f"[{site_id}] Skip confirm? {is_skip}")
@@ -142,11 +136,13 @@ def fill_create_form(driver, row, folder_path, skip_confirm_callback=None):
         EC.element_to_be_clickable((By.XPATH, submit_ticket_xpath))
     )
 
+    # === SUBMIT LOGIC BARU (dengan skip confirm) ===
     if is_skip:
         # sleep(0.5)  # delay 0.5 detik sebelum submit otomatis
         submit_button.click()
         print(f"[{site_id}] Auto Submit (Skip Confirmation) - Create")
     else:
+        from tkinter import messagebox
         messagebox.showinfo("Automation Successful", "Automation selesai, Mohon klik OK untuk Submit New Ticket")
         sleep(0.2)
         submit_button.click()
@@ -288,8 +284,7 @@ def fill_update_form(driver, row, folder_path, skip_confirm_callback=None):
     if len(files) > 1:
         driver.find_element(By.XPATH, '//*[@id="p_file_2"]').send_keys(files[1])
 
-    # === SUBMIT LOGIC BARU (dengan skip confirm) ===
-    from tkinter import messagebox
+    
     is_skip = skip_confirm_callback() if skip_confirm_callback else False
     sleep(0.5)  # delay 0.5 detik sebelum submit otomatis
     print(f"[{site_id}] Skip confirm? {is_skip}")
@@ -299,10 +294,12 @@ def fill_update_form(driver, row, folder_path, skip_confirm_callback=None):
         EC.element_to_be_clickable((By.XPATH, submit_ticket_xpath))
     )
 
+    # === SUBMIT LOGIC BARU (dengan skip confirm) ===
     if is_skip:
         submit_button.click()
         print(f"[{site_id}] Auto Submit (Skip Confirmation) - Update")
     else:
+        from tkinter import messagebox
         messagebox.showinfo("Automation Successful", "Automation selesai, Mohon klik OK untuk Submit Update")
         sleep(0.2)
         submit_button.click()
